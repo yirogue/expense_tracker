@@ -20,9 +20,7 @@ CATEGORY_OPTIONS = [
     "Bills",
     "Travel",
     "Salary",
-    "Direct Purchase",
-    "Rent",
-    "RSU",
+    "Rent", 
     "Entertainment",
     "Shopping",
     "Grocery",
@@ -31,7 +29,6 @@ CATEGORY_OPTIONS = [
     "Other",
     "Car Mortgage",
     "Social events",
-    "ESPP",
 ]
 
 
@@ -109,9 +106,13 @@ def create_app() -> Flask:
                     "infer values using the following controlled vocabularies:\n"
                     f"Types: {', '.join(TYPE_OPTIONS)}\n"
                     f"Categories: {', '.join(CATEGORY_OPTIONS)}\n"
-                    "- Only label a transaction as Transfer if it is clearly a transfer between "
-                    "accounts owned by the same person (e.g., moving funds between two personal "
-                    "bank accounts). Otherwise, choose the most appropriate type.\n"
+                    "- Only label a transaction as Transfer if it is clearly a transfer of money "
+                    "between two bank or brokerage accounts owned by the SAME person (same account "
+                    "holder name on both sides). Examples: moving money between checking and savings "
+                    "for the same person, or between two of their own investment accounts.\n"
+                    "- If the payment is to a merchant, company, biller, credit card, another person, "
+                    "or any account with a different owner name, it is NOT a Transfer. In those "
+                    "cases, choose the most appropriate non-Transfer type and category.\n"
                     "- If you cannot confidently determine a type or category, leave that cell blank.\n"
                 )
 
