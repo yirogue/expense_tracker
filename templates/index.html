@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Expense Tracker - Statement to CSV</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/modern-normalize/2.0.0/modern-normalize.min.css"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="header">
+        <div class="header-title">Expense Tracker</div>
+        <div class="header-subtitle">Upload your bank statements → Get clean CSV</div>
+      </header>
+
+      <main class="main">
+        {% with messages = get_flashed_messages() %}
+        {% if messages %}
+        <div class="alerts">
+          {% for msg in messages %}
+          <div class="alert">{{ msg }}</div>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+        <section class="card">
+          <h1 class="card-title">Convert statement to CSV</h1>
+          <p class="card-text">
+            Upload a screenshot or PDF of your bank / credit card statement. Choose the CSV header
+            format you want, and the AI will extract transactions into that schema.
+          </p>
+
+          <form class="upload-form" id="upload-form" method="post" enctype="multipart/form-data">
+            <label class="file-drop" for="statement">
+              <div class="file-drop-icon">⬆️</div>
+              <div class="file-drop-text">
+                <span class="file-drop-main">Click to choose a file</span>
+                <span class="file-drop-sub">or drag &amp; drop here</span>
+                <span class="file-drop-types">PNG, JPG, WEBP, PDF</span>
+              </div>
+              <input
+                id="statement"
+                name="statement"
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                required
+              />
+            </label>
+
+            <div class="file-selected" id="file-selected" aria-live="polite"></div>
+
+            <label class="schema-label" for="schema">
+              <div class="schema-heading">CSV header / schema</div>
+              <div class="schema-subtitle">
+                Type the exact columns you want, in order, separated by commas.
+              </div>
+              <input
+                id="schema"
+                name="schema"
+                type="text"
+                class="schema-input"
+                placeholder="date,description,amount,currency,category"
+              />
+            </label>
+
+            <label class="toggle-row" for="infer-types">
+              <input type="checkbox" id="infer-types" name="infer_types" class="toggle-input" />
+              <span class="toggle-switch" aria-hidden="true"></span>
+              <span class="toggle-text">
+                Ask AI to infer <strong>transaction type</strong> and <strong>category</strong> using
+                the provided lists (when those columns exist in your schema).
+              </span>
+            </label>
+
+            <button class="btn-primary" type="submit">Generate CSV</button>
+          </form>
+
+          <p class="card-hint">
+            Your file is sent securely to the Gemini model for extraction. Review the CSV before
+            importing into your finance tools.
+          </p>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>Built with Gemini · Local prototype</span>
+      </footer>
+    </div>
+
+    <div class="loading-overlay" id="loading-overlay" aria-hidden="true">
+      <div class="loading-card" id="loading-card" role="status" aria-live="polite">
+        <div class="loading-spinner" id="loading-spinner"></div>
+        <div class="loading-check" id="loading-check" aria-hidden="true">✓</div>
+        <div class="loading-title" id="loading-title">Generating CSV…</div>
+        <div class="loading-subtitle" id="loading-subtitle">
+          This can take a few seconds while the model reads your statement.
+        </div>
+        <button class="btn-secondary" id="loading-close" type="button" aria-label="Close">
+          Done
+        </button>
+      </div>
+    </div>
+
+    <script>
+      const drop = document.querySelector(".file-drop");
+      const input = document.getElementById("statement");
+      const fileSelected = document.getElementById("file-selected");
+      const form = document.getElementById("upload-form");
+      const overlay = document.getElementById("loading-overlay");
+      const submitButton = form.querySelector(".btn-primary");
+      const spinner = document.getElementById("loading-spinner");
+      const checkIcon = document.getElementById("loading-check");
+      const loadingTitle = document.getElementById("loading-title");
+      const loadingSubtitle = document.getElementById("loading-subtitle");
+      const closeButton = document.getElementById("loading-close");
+
+      function updateFileName(files) {
+        if (!files || files.length === 0) {
+          fileSelected.textContent = "";
+          return;
+        }
+        const names = Array.from(files)
+          .map((f) => f.name)
+          .join(", ");
+        fileSelected.textContent = `Selected file: ${names}`;
+      }
+
+      input.addEventListener("change", (e) => {
+        updateFileName(e.target.files);
+      });
+
+      ["dragenter", "dragover"].forEach((evt) => {
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          drop.classList.add("file-drop--hover");
+        });
+      });
+
+      ["dragleave", "drop"].forEach((evt) => {
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          drop.classList.remove("file-drop--hover");
+        });
+      });
+
+      drop.addEventListener("drop", (e) => {
+        const files = e.dataTransfer.files;
+        if (files && files.length > 0) {
+          input.files = files;
+          updateFileName(files);
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        if (!input.files || input.files.length === 0) {
+          return;
+        }
+
+        // Reset loading UI to "in progress" state.
+        spinner.style.display = "block";
+        checkIcon.setAttribute("aria-hidden", "true");
+        checkIcon.style.display = "none";
+        loadingTitle.textContent = "Generating CSV…";
+        loadingSubtitle.textContent =
+          "This can take a few seconds while the model reads your statement.";
+
+        overlay.classList.add("loading-overlay--visible");
+        overlay.setAttribute("aria-hidden", "false");
+        submitButton.disabled = true;
+        submitButton.textContent = "Generating…";
+
+        try {
+          const formData = new FormData(form);
+          const response = await fetch(form.action || window.location.pathname, {
+            method: "POST",
+            body: formData,
+          });
+
+          // If server redirected (likely an error with flash), follow it normally.
+          if (response.redirected) {
+            window.location.href = response.url;
+            return;
+          }
+
+          const contentType = response.headers.get("content-type") || "";
+
+          if (!response.ok || !contentType.includes("text/csv")) {
+            // Fall back to reloading the page so Flask flashes can show.
+            window.location.reload();
+            return;
+          }
+
+          const blob = await response.blob();
+          const disposition = response.headers.get("content-disposition") || "";
+          let filename = "transactions.csv";
+          const match = disposition.match(/filename="?([^"]+)"?/i);
+          if (match && match[1]) {
+            filename = match[1];
+          }
+
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+
+          // Show completed state to the user.
+          spinner.style.display = "none";
+          checkIcon.style.display = "flex";
+          checkIcon.setAttribute("aria-hidden", "false");
+          loadingTitle.textContent = "CSV ready";
+          loadingSubtitle.textContent = "Your CSV file has been downloaded (or is downloading).";
+          submitButton.disabled = false;
+          submitButton.textContent = "Generate CSV";
+        } catch (err) {
+          console.error("Error submitting form:", err);
+          overlay.classList.remove("loading-overlay--visible");
+          overlay.setAttribute("aria-hidden", "true");
+          submitButton.disabled = false;
+          submitButton.textContent = "Generate CSV";
+          alert("Something went wrong while generating the CSV. Please try again.");
+        }
+      });
+
+      closeButton.addEventListener("click", () => {
+        overlay.classList.remove("loading-overlay--visible");
+        overlay.setAttribute("aria-hidden", "true");
+        submitButton.disabled = false;
+        submitButton.textContent = "Generate CSV";
+        // Clear only the file input and selected-file label; keep the last CSV schema.
+        input.value = "";
+        fileSelected.textContent = "";
+      });
+    </script>
+  </body>
+</html>
+
+
